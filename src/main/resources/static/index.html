@@ -1,0 +1,316 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>http4s-db-example playground</title>
+<script>
+  // Apply the saved theme (or the OS preference) before first paint, so there's no flash
+  (function () {
+    let theme = null;
+    try { theme = localStorage.getItem("theme"); } catch {}
+    if (theme !== "light" && theme !== "dark")
+      theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    document.documentElement.dataset.theme = theme;
+  })();
+</script>
+<style>
+  :root {
+    --bg: #f6f7f9; --card: #fff; --ink: #1d2433; --muted: #6b7385; --line: #e3e6ec;
+    --field: #fff; --subtle: #fafbfc; --chip: #eef1fd;
+    --accent: #3559e0; --accent-fill: #3559e0; --ok: #1f8a4c; --warn: #b26b00; --err: #c62f2f;
+    --mono: ui-monospace, SFMono-Regular, Consolas, "Liberation Mono", monospace;
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1218; --card: #171b23; --ink: #dfe3ec; --muted: #8b93a5; --line: #2a303c;
+    --field: #11151c; --subtle: #1c212b; --chip: #232c47;
+    --accent: #8ea4ff; --accent-fill: #4364e3; --ok: #4cc38a; --warn: #e5a83f; --err: #ff6f6f;
+    color-scheme: dark;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--ink); }
+  header { padding: 14px 24px; border-bottom: 1px solid var(--line); background: var(--card); display: flex; align-items: baseline; gap: 12px; }
+  header h1 { font-size: 17px; margin: 0; }
+  header span { color: var(--muted); }
+  header #theme-toggle { margin-left: auto; align-self: center; }
+  main { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px; padding: 20px 24px; align-items: start; }
+  @media (max-width: 960px) { main { grid-template-columns: 1fr; } }
+  .col { display: grid; gap: 20px; }
+  .col.sticky { position: sticky; top: 20px; }
+  @media (max-width: 960px) { .col.sticky { position: static; } }
+  section { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 16px; }
+  section h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 12px; display: flex; justify-content: space-between; align-items: center; }
+  form { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; }
+  input, select, button { font: inherit; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); color: inherit; }
+  input[type=text] { flex: 1; min-width: 120px; }
+  input:focus, select:focus { outline: 2px solid color-mix(in srgb, var(--accent) 35%, transparent); border-color: var(--accent); }
+  button { background: var(--accent-fill); border-color: var(--accent-fill); color: #fff; cursor: pointer; }
+  button.ghost { background: var(--field); color: var(--accent); border-color: var(--line); padding: 2px 8px; font-size: 12px; }
+  button.ghost.danger { color: var(--err); }
+  button:hover { filter: brightness(1.08); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 6px 8px; border-top: 1px solid var(--line); vertical-align: middle; }
+  th { font-weight: 600; color: var(--muted); font-size: 12px; border-top: 0; }
+  td.id { width: 3em; color: var(--muted); font-family: var(--mono); }
+  td.act { width: 1%; white-space: nowrap; text-align: right; }
+  .empty { color: var(--muted); font-style: italic; }
+  .chip { display: inline-block; padding: 1px 8px; margin: 1px 4px 1px 0; border-radius: 999px; background: var(--chip); color: var(--accent); font-size: 12px; }
+  .checks { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 4px 0 12px; }
+  .checks label { display: flex; gap: 5px; align-items: center; cursor: pointer; }
+  .hint { color: var(--muted); font-size: 12px; margin: -4px 0 10px; }
+  code { font-family: var(--mono); font-size: 12px; }
+  .endpoints { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 12px; }
+  .endpoints button { font-family: var(--mono); font-size: 12px; }
+  #log { display: grid; gap: 8px; max-height: calc(100vh - 240px); overflow: auto; }
+  .entry { border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+  .entry .line { display: flex; gap: 10px; align-items: baseline; padding: 6px 10px; background: var(--subtle); font-family: var(--mono); font-size: 12px; }
+  .entry .url { flex: 1; word-break: break-all; }
+  .entry .ms { color: var(--muted); }
+  .entry pre { margin: 0; padding: 8px 10px; font-family: var(--mono); font-size: 12px; white-space: pre-wrap; word-break: break-word; max-height: 220px; overflow: auto; }
+  .status { font-weight: 700; }
+  .s2 { color: var(--ok); } .s4 { color: var(--warn); } .s5, .s0 { color: var(--err); }
+</style>
+</head>
+<body>
+<header>
+  <h1>http4s-db-example</h1>
+  <span>API playground: every call made below is shown in the console on the right</span>
+  <button class="ghost" id="theme-toggle" type="button"></button>
+</header>
+
+<main>
+  <div class="col">
+    <section>
+      <h2>Videos <button class="ghost" data-get="/video">GET /video</button></h2>
+      <form id="video-form">
+        <input type="text" id="video-name" placeholder="New video name" required>
+        <button>POST /video/{name}</button>
+      </form>
+      <table><thead><tr><th>id</th><th>name</th><th>tags</th><th></th></tr></thead><tbody id="videos"></tbody></table>
+    </section>
+
+    <section>
+      <h2>Set a video's tags</h2>
+      <p class="hint">Replaces all of the video's tags in one call: <code>POST /video/tags/{id}?tags=1,2,3</code>. Untick everything to clear them.</p>
+      <form id="settags-form">
+        <select id="settags-video"></select>
+        <button>Save tags</button>
+      </form>
+      <div class="checks" id="settags-tags"></div>
+    </section>
+
+    <section>
+      <h2>Tags <button class="ghost" data-get="/tag">GET /tag</button></h2>
+      <form id="tag-form">
+        <input type="text" id="tag-name" placeholder="New tag name" required>
+        <button>POST /tag/{name}</button>
+      </form>
+      <table><thead><tr><th>id</th><th>name</th><th></th></tr></thead><tbody id="tags"></tbody></table>
+    </section>
+
+    <section>
+      <h2>Video tags <button class="ghost" data-get="/videotag">GET /videotag</button></h2>
+      <form id="videotag-form">
+        <select id="vt-video"></select>
+        <select id="vt-tag"></select>
+        <button>POST /videotag/{videoId}/{tagId}</button>
+      </form>
+      <table><thead><tr><th>id</th><th>video</th><th>tag</th><th></th></tr></thead><tbody id="videotags"></tbody></table>
+    </section>
+  </div>
+
+  <div class="col sticky">
+    <section>
+      <h2>Console <button class="ghost" id="clear-log">Clear</button></h2>
+      <form id="raw-form">
+        <select id="raw-method"><option>GET</option><option>POST</option><option>DELETE</option></select>
+        <input type="text" id="raw-path" value="/video" spellcheck="false" style="font-family: var(--mono)">
+        <button>Send</button>
+      </form>
+      <div class="endpoints" id="examples"></div>
+      <div id="log"><p class="empty">No requests yet.</p></div>
+    </section>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const seg = encodeURIComponent;
+let state = { videos: [], tags: [], videotags: [] };
+
+// Builds a DOM element; children may be strings (always inserted as text, never HTML)
+function el(tag, props = {}, ...children) {
+  const e = Object.assign(document.createElement(tag), props);
+  for (const c of children.flat()) if (c != null) e.append(c);
+  return e;
+}
+
+// Calls the API; logged calls appear in the console
+async function call(method, path, { log = true } = {}) {
+  const t0 = performance.now();
+  let status = 0, text;
+  try {
+    const res = await fetch(path, { method });
+    status = res.status;
+    text = await res.text();
+  } catch (e) {
+    text = String(e);
+  }
+  const ms = Math.round(performance.now() - t0);
+  let body = text;
+  try { body = JSON.parse(text); } catch {}
+  if (log) logEntry(method, path, status, body, ms);
+  return { ok: status >= 200 && status < 300, status, body };
+}
+
+function logEntry(method, path, status, body, ms) {
+  const log = $("log");
+  log.querySelector(".empty")?.remove();
+  const pretty = typeof body === "string" ? body : JSON.stringify(body, null, 2);
+  log.prepend(el("div", { className: "entry" },
+    el("div", { className: "line" },
+      el("strong", {}, method),
+      el("span", { className: "url" }, path),
+      el("span", { className: `status s${String(status)[0]}` }, status || "network error"),
+      el("span", { className: "ms" }, `${ms} ms`)),
+    pretty === "" ? null : el("pre", {}, pretty)));
+}
+
+async function refresh() {
+  const [v, t, vt] = await Promise.all(
+    ["/video", "/tag", "/videotag"].map((p) => call("GET", p, { log: false })));
+  state = { videos: v.ok ? v.body : [], tags: t.ok ? t.body : [], videotags: vt.ok ? vt.body : [] };
+  render();
+}
+
+const tagName = (id) => state.tags.find((t) => t.id === id)?.name ?? `#${id}`;
+const videoName = (id) => state.videos.find((v) => v.id === id)?.name ?? `#${id}`;
+const tagsOf = (videoId) => state.videotags.filter((vt) => vt.videoId === videoId).map((vt) => vt.tagId);
+
+function getButton(path) {
+  return el("button", { className: "ghost", onclick: () => call("GET", path) }, "GET");
+}
+
+function deleteButton(path) {
+  return el("button", { className: "ghost danger", title: `DELETE ${path}`, onclick: () => act("DELETE", path) }, "Delete");
+}
+
+function rows(tbody, items, cols, emptyText) {
+  tbody.replaceChildren(...(items.length
+    ? items.map((item) => el("tr", {}, cols(item)))
+    : [el("tr", {}, el("td", { className: "empty", colSpan: 4 }, emptyText))]));
+}
+
+function options(select, items, label) {
+  const keep = select.value;
+  select.replaceChildren(...items.map((i) => el("option", { value: i.id }, label(i))));
+  if (items.some((i) => String(i.id) === keep)) select.value = keep;
+}
+
+function render() {
+  rows($("videos"), state.videos, (v) => [
+    el("td", { className: "id" }, v.id),
+    el("td", {}, v.name),
+    el("td", {}, tagsOf(v.id).map((id) => el("span", { className: "chip" }, tagName(id)))),
+    el("td", { className: "act" }, getButton(`/video/${v.id}`), " ",
+      el("button", { className: "ghost", onclick: () => call("GET", `/video/tags/${v.id}`) }, "GET tags"), " ",
+      deleteButton(`/video/${v.id}`)),
+  ], "No videos yet.");
+
+  rows($("tags"), state.tags, (t) => [
+    el("td", { className: "id" }, t.id),
+    el("td", {}, t.name),
+    el("td", { className: "act" }, getButton(`/tag/${t.id}`), " ", deleteButton(`/tag/${t.id}`)),
+  ], "No tags yet.");
+
+  rows($("videotags"), state.videotags, (vt) => [
+    el("td", { className: "id" }, vt.id),
+    el("td", {}, `${videoName(vt.videoId)} (${vt.videoId})`),
+    el("td", {}, `${tagName(vt.tagId)} (${vt.tagId})`),
+    el("td", { className: "act" }, getButton(`/videotag/${vt.id}`), " ", deleteButton(`/videotag/${vt.id}`)),
+  ], "No video tags yet.");
+
+  const byId = (i) => `${i.id}: ${i.name}`;
+  options($("settags-video"), state.videos, byId);
+  options($("vt-video"), state.videos, byId);
+  options($("vt-tag"), state.tags, byId);
+  renderTagChecks();
+}
+
+function renderTagChecks() {
+  const videoId = Number($("settags-video").value);
+  const current = new Set(tagsOf(videoId));
+  $("settags-tags").replaceChildren(...(state.tags.length
+    ? state.tags.map((t) => el("label", {},
+        el("input", { type: "checkbox", value: t.id, checked: current.has(t.id) }), t.name))
+    : [el("span", { className: "empty" }, "Create some tags first.")]));
+}
+
+// Runs a logged call, then reloads the tables
+async function act(method, path) {
+  await call(method, path);
+  await refresh();
+}
+
+function onSubmit(id, handler) {
+  $(id).addEventListener("submit", (e) => { e.preventDefault(); handler(); });
+}
+
+onSubmit("video-form", async () => {
+  await act("POST", `/video/${seg($("video-name").value.trim())}`);
+  $("video-name").value = "";
+});
+onSubmit("tag-form", async () => {
+  await act("POST", `/tag/${seg($("tag-name").value.trim())}`);
+  $("tag-name").value = "";
+});
+onSubmit("settags-form", () => {
+  const id = $("settags-video").value;
+  if (!id) return;
+  const ids = [...$("settags-tags").querySelectorAll("input:checked")].map((c) => c.value);
+  return act("POST", `/video/tags/${id}?tags=${ids.join(",")}`);
+});
+onSubmit("videotag-form", () => {
+  if (!$("vt-video").value || !$("vt-tag").value) return;
+  return act("POST", `/videotag/${$("vt-video").value}/${$("vt-tag").value}`);
+});
+onSubmit("raw-form", () => {
+  let path = $("raw-path").value.trim();
+  if (!path.startsWith("/")) path = "/" + path;
+  return act($("raw-method").value, path);
+});
+
+// Theme toggle; the choice is saved in localStorage (the <head> script applies it on load)
+function showTheme() {
+  const dark = document.documentElement.dataset.theme === "dark";
+  $("theme-toggle").textContent = dark ? "☀ Light mode" : "☾ Dark mode";
+  $("theme-toggle").setAttribute("aria-pressed", String(dark));
+}
+$("theme-toggle").addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  document.documentElement.dataset.theme = next;
+  try { localStorage.setItem("theme", next); } catch {}
+  showTheme();
+});
+showTheme();
+
+$("settags-video").addEventListener("change", renderTagChecks);
+$("clear-log").addEventListener("click", () =>
+  $("log").replaceChildren(el("p", { className: "empty" }, "No requests yet.")));
+document.querySelectorAll("[data-get]").forEach((b) =>
+  b.addEventListener("click", () => call("GET", b.dataset.get)));
+
+// Example requests, including some that fail, to show the error responses
+const examples = [
+  ["GET", "/video/999"], ["POST", "/video/tags/1?tags=1,x"], ["POST", "/video/tags/1?tags=999"],
+  ["POST", "/video/tags/1?tags="], ["POST", "/videotag/999/1"], ["DELETE", "/video/999"], ["GET", "/nope"],
+];
+$("examples").replaceChildren(...examples.map(([m, p]) =>
+  el("button", { className: "ghost", title: "Put this request in the box above",
+    onclick: () => { $("raw-method").value = m; $("raw-path").value = p; $("raw-path").focus(); } }, `${m} ${p}`)));
+
+refresh();
+</script>
+</body>
+</html>
